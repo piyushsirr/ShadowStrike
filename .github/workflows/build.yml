@@ -1,0 +1,1279 @@
+name: Build Shadow Strike APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android tools
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Create Android application
+        run: |
+          mkdir -p src/com/shadowstrike/game
+          mkdir -p assets classes dex output
+
+          cat > AndroidManifest.xml <<'MANIFEST'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="com.shadowstrike.game"
+              android:versionCode="1"
+              android:versionName="1.0">
+
+              <uses-sdk
+                  android:minSdkVersion="26"
+                  android:targetSdkVersion="35" />
+
+              <application
+                  android:label="Shadow Strike"
+                  android:allowBackup="false"
+                  android:hardwareAccelerated="true"
+                  android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:screenOrientation="landscape"
+                      android:configChanges="orientation|screenSize|keyboardHidden"
+                      android:exported="true">
+
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+
+                  </activity>
+              </application>
+          </manifest>
+          MANIFEST
+
+          cat > src/com/shadowstrike/game/MainActivity.java <<'JAVA'
+          package com.shadowstrike.game;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.webkit.WebView;
+          import android.webkit.WebSettings;
+
+          public class MainActivity extends Activity {
+
+              private WebView game;
+
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+
+                  getWindow().addFlags(
+                      WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                  );
+
+                  game = new WebView(this);
+
+                  WebSettings settings = game.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setAllowFileAccess(true);
+                  settings.setAllowContentAccess(false);
+                  settings.setBlockNetworkLoads(true);
+                  settings.setMediaPlaybackRequiresUserGesture(false);
+
+                  game.setBackgroundColor(0xff101820);
+                  game.setOverScrollMode(View.OVER_SCROLL_NEVER);
+
+                  setContentView(game);
+
+                  fullscreen();
+
+                  game.loadUrl("file:///android_asset/index.html");
+              }
+
+              private void fullscreen() {
+                  getWindow().getDecorView().setSystemUiVisibility(
+                      View.SYSTEM_UI_FLAG_FULLSCREEN |
+                      View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+                      View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
+                      View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
+                      View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
+                      View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                  );
+              }
+
+              @Override
+              public void onWindowFocusChanged(boolean focused) {
+                  super.onWindowFocusChanged(focused);
+                  if (focused) fullscreen();
+              }
+
+              @Override
+              protected void onPause() {
+                  if (game != null) {
+                      game.evaluateJavascript(
+                          "if(window.pauseGame)pauseGame();", null
+                      );
+                      game.onPause();
+                  }
+                  super.onPause();
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  if (game != null) game.onResume();
+              }
+
+              @Override
+              public void onBackPressed() {
+                  game.evaluateJavascript(
+                      "if(window.backGame)backGame();", null
+                  );
+              }
+          }
+          JAVA
+
+          cat > assets/index.html <<'HTML'
+          <!DOCTYPE html>
+          <html>
+          <head>
+          <meta charset="UTF-8">
+          <meta name="viewport"
+          content="width=device-width,initial-scale=1,
+          maximum-scale=1,user-scalable=no,viewport-fit=cover">
+
+          <style>
+          * {
+            box-sizing:border-box;
+            user-select:none;
+            -webkit-user-select:none;
+            -webkit-tap-highlight-color:transparent;
+            touch-action:none;
+          }
+
+          body {
+            margin:0;
+            overflow:hidden;
+            background:#101820;
+            color:white;
+            font-family:Arial,sans-serif;
+          }
+
+          canvas {
+            position:fixed;
+            inset:0;
+            width:100%;
+            height:100%;
+          }
+
+          .screen {
+            position:fixed;
+            inset:0;
+            display:flex;
+            flex-direction:column;
+            justify-content:center;
+            align-items:center;
+            background:linear-gradient(
+              110deg,#081018ed,#112a37aa
+            );
+            z-index:10;
+          }
+
+          .hidden {
+            display:none!important;
+          }
+
+          h1 {
+            font-size:clamp(28px,7vw,80px);
+            font-style:italic;
+            margin:0;
+            letter-spacing:3px;
+          }
+
+          h1 span {
+            color:#ffb52e;
+          }
+
+          h2 {
+            margin:8px;
+            font-size:clamp(20px,4vw,38px);
+          }
+
+          .subtitle {
+            font-size:12px;
+            letter-spacing:5px;
+            color:#8bb8cc;
+            margin:8px 0 18px;
+          }
+
+          button {
+            border:1px solid #ffffff40;
+            background:#203846;
+            color:white;
+            padding:12px 24px;
+            font-weight:bold;
+            font-size:15px;
+            border-radius:7px;
+            margin:4px;
+            min-width:150px;
+          }
+
+          button:active {
+            transform:scale(.95);
+          }
+
+          .gold {
+            background:#ffb52e;
+            color:#111;
+            border:none;
+          }
+
+          .stats {
+            color:#ffd169;
+            margin:8px;
+            font-size:14px;
+          }
+
+          .row {
+            display:flex;
+            justify-content:center;
+            align-items:center;
+            flex-wrap:wrap;
+          }
+
+          #hud {
+            position:fixed;
+            inset:0;
+            pointer-events:none;
+          }
+
+          #topbar {
+            position:absolute;
+            left:3%;
+            top:5%;
+            right:3%;
+            display:flex;
+            justify-content:space-between;
+            font-weight:bold;
+            text-shadow:1px 2px 4px black;
+          }
+
+          #hud button {
+            pointer-events:auto;
+            min-width:0;
+          }
+
+          #fire {
+            position:absolute;
+            right:5%;
+            bottom:9%;
+            width:94px;
+            height:94px;
+            border-radius:50%;
+            background:#b62b24bd;
+            border:3px solid #ffffff99;
+            font-size:19px;
+            padding:0;
+          }
+
+          #reload {
+            position:absolute;
+            right:22%;
+            bottom:5%;
+            padding:12px;
+          }
+
+          #zoom {
+            position:absolute;
+            right:4%;
+            top:21%;
+            display:flex;
+            flex-direction:column;
+          }
+
+          #zoom button {
+            background:#102631bb;
+            padding:8px 14px;
+            font-size:22px;
+          }
+
+          #ammo {
+            position:absolute;
+            right:5%;
+            bottom:3%;
+            font-weight:bold;
+            text-shadow:1px 1px 3px black;
+          }
+
+          #hint {
+            position:absolute;
+            left:5%;
+            bottom:8%;
+            font-size:13px;
+            color:#ffffffbb;
+            text-shadow:1px 1px 2px black;
+          }
+
+          #notice {
+            position:absolute;
+            top:16%;
+            width:100%;
+            font-size:23px;
+            text-align:center;
+            font-weight:bold;
+            color:#ffd466;
+            text-shadow:1px 2px 3px #000;
+          }
+
+          #pauseButton {
+            padding:5px 12px;
+            margin:0;
+          }
+
+          .small {
+            font-size:12px;
+            color:#b5c8d2;
+            margin:6px;
+          }
+
+          .card {
+            border:1px solid #ffffff35;
+            background:#152b37;
+            padding:12px;
+            margin:6px;
+            text-align:center;
+            border-radius:8px;
+          }
+
+          @media(max-height:400px) {
+            button {padding:9px 16px;}
+            .subtitle {margin:5px 0 8px;}
+            .card {padding:6px;}
+            #fire {width:74px;height:74px;}
+          }
+          </style>
+          </head>
+
+          <body>
+
+          <canvas id="world"></canvas>
+
+          <div id="menu" class="screen">
+            <h1>SHADOW <span>STRIKE</span></h1>
+            <div class="subtitle">PRECISION CHALLENGE</div>
+
+            <div id="profile" class="stats"></div>
+
+            <button class="gold" onclick="startGame()">
+              PLAY MISSION
+            </button>
+
+            <div class="row">
+              <button onclick="openShop()">ARSENAL</button>
+              <button onclick="toggleSound()" id="soundButton">
+                SOUND: ON
+              </button>
+            </div>
+
+            <div class="small">
+              OFFLINE EDITION • VERSION 1.0
+            </div>
+          </div>
+
+          <div id="shop" class="screen hidden">
+            <h2>ARSENAL</h2>
+            <div id="wallet" class="stats"></div>
+
+            <div class="row">
+
+              <div class="card">
+                <b>MAGAZINE</b>
+                <p id="magInfo"></p>
+                <button class="gold" onclick="upgrade('mag')">
+                  UPGRADE
+                </button>
+              </div>
+
+              <div class="card">
+                <b>QUICK RELOAD</b>
+                <p id="reloadInfo"></p>
+                <button class="gold" onclick="upgrade('speed')">
+                  UPGRADE
+                </button>
+              </div>
+
+            </div>
+
+            <div id="shopMessage" class="stats"></div>
+            <button onclick="home()">BACK</button>
+          </div>
+
+          <div id="hud" class="hidden">
+
+            <div id="topbar">
+              <div id="objective"></div>
+              <div id="timer"></div>
+              <div id="points"></div>
+
+              <button id="pauseButton" onclick="pauseGame()">
+                II
+              </button>
+            </div>
+
+            <div id="notice"></div>
+
+            <div id="zoom">
+              <button onclick="changeZoom(0.5)">+</button>
+              <button onclick="changeZoom(-0.5)">−</button>
+            </div>
+
+            <button id="fire">FIRE</button>
+
+            <button id="reload" onclick="reloadWeapon()">
+              RELOAD
+            </button>
+
+            <div id="ammo"></div>
+
+            <div id="hint">
+              DRAG SCREEN TO AIM
+            </div>
+
+          </div>
+
+          <div id="pause" class="screen hidden">
+            <h2>PAUSED</h2>
+            <button class="gold" onclick="resumeGame()">
+              RESUME
+            </button>
+            <button onclick="home()">MAIN MENU</button>
+          </div>
+
+          <div id="result" class="screen hidden">
+            <h2 id="resultTitle"></h2>
+            <div id="resultStats" class="stats"></div>
+
+            <button id="nextButton" class="gold"
+              onclick="startGame()">
+              NEXT MISSION
+            </button>
+
+            <button onclick="home()">MAIN MENU</button>
+          </div>
+
+          <script>
+          const $ = id => document.getElementById(id);
+
+          const canvas = $('world');
+          const ctx = canvas.getContext('2d');
+
+          let W,H;
+
+          function resize() {
+            W = innerWidth;
+            H = innerHeight;
+
+            const ratio = Math.min(devicePixelRatio || 1,2);
+
+            canvas.width = Math.floor(W*ratio);
+            canvas.height = Math.floor(H*ratio);
+
+            ctx.setTransform(ratio,0,0,ratio,0,0);
+          }
+
+          resize();
+          window.addEventListener('resize',resize);
+
+          let profile = {
+            level:1,
+            coins:0,
+            mag:0,
+            speed:0,
+            sound:true
+          };
+
+          try {
+            Object.assign(
+              profile,
+              JSON.parse(localStorage.getItem('shadow_save') || '{}')
+            );
+          } catch(e) {}
+
+          function save() {
+            try {
+              localStorage.setItem(
+                'shadow_save',
+                JSON.stringify(profile)
+              );
+            } catch(e) {}
+          }
+
+          let audio;
+
+          function tone(freq,duration,type='sine',volume=.08) {
+            if(!profile.sound) return;
+
+            try {
+              if(!audio) {
+                audio = new (window.AudioContext ||
+                  window.webkitAudioContext)();
+              }
+
+              if(audio.state==='suspended') audio.resume();
+
+              let oscillator = audio.createOscillator();
+              let gain = audio.createGain();
+
+              oscillator.type=type;
+              oscillator.frequency.value=freq;
+
+              gain.gain.setValueAtTime(volume,audio.currentTime);
+              gain.gain.exponentialRampToValueAtTime(
+                .001,audio.currentTime+duration
+              );
+
+              oscillator.connect(gain);
+              gain.connect(audio.destination);
+
+              oscillator.start();
+              oscillator.stop(audio.currentTime+duration);
+            } catch(e) {}
+          }
+
+          function toggleSound() {
+            profile.sound = !profile.sound;
+            save();
+            updateMenu();
+            tone(650,.15);
+          }
+
+          let state='menu';
+          let targets=[];
+          let aimX=0,aimY=0;
+          let zoom=1;
+          let ammo=5;
+          let remaining=60;
+          let score=0;
+          let hits=0;
+          let goal=5;
+          let reloadTime=0;
+          let cooldown=0;
+          let flash=0;
+          let hitMarker=0;
+          let messageTime=0;
+          let activePointer=null;
+          let lastX=0,lastY=0;
+
+          function capacity() {
+            return 5+profile.mag;
+          }
+
+          function reloadDuration() {
+            return 2.5-profile.speed*.25;
+          }
+
+          function showScreen(id) {
+            ['menu','shop','hud','pause','result'].forEach(name=>{
+              $(name).classList.toggle('hidden',name!==id);
+            });
+          }
+
+          function updateMenu() {
+            $('profile').textContent =
+              'MISSION '+profile.level+
+              '   |   COINS '+profile.coins;
+
+            $('soundButton').textContent=
+              'SOUND: '+(profile.sound?'ON':'OFF');
+          }
+
+          function home() {
+            state='menu';
+            activePointer=null;
+            aimX=0;
+            aimY=0;
+            zoom=1;
+            updateMenu();
+            showScreen('menu');
+          }
+
+          function openShop() {
+            state='shop';
+
+            $('shopMessage').textContent='';
+
+            refreshShop();
+            showScreen('shop');
+          }
+
+          function upgradeCost(type) {
+            return (profile[type]+1)*150;
+          }
+
+          function refreshShop() {
+            $('wallet').textContent=
+              'COINS: '+profile.coins;
+
+            $('magInfo').textContent=
+              capacity()+' rounds | '+
+              (profile.mag>=5?'MAX':upgradeCost('mag')+' coins');
+
+            $('reloadInfo').textContent=
+              reloadDuration().toFixed(2)+'s | '+
+              (profile.speed>=6?'MAX':upgradeCost('speed')+' coins');
+          }
+
+          function upgrade(type) {
+            let limit=type==='mag'?5:6;
+
+            if(profile[type]>=limit) {
+              $('shopMessage').textContent='MAXIMUM LEVEL';
+              return;
+            }
+
+            let cost=upgradeCost(type);
+
+            if(profile.coins<cost) {
+              $('shopMessage').textContent='NOT ENOUGH COINS';
+              return;
+            }
+
+            profile.coins-=cost;
+            profile[type]++;
+
+            save();
+            refreshShop();
+
+            $('shopMessage').textContent='UPGRADE COMPLETE';
+
+            tone(900,.3);
+          }
+
+          function spawnTargets() {
+            targets=[];
+
+            let count=Math.min(5,3+Math.floor(profile.level/3));
+
+            for(let i=0;i<count;i++) {
+              targets.push({
+                x:(.18+i*.64/Math.max(1,count-1))*W,
+                y:(.37+Math.random()*.31)*H,
+                r:Math.max(15,H*.053),
+                speed:(20+Math.min(profile.level,20)*4)
+                  *(Math.random()>.5?1:-1),
+                phase:Math.random()*6.28
+              });
+            }
+          }
+
+          function startGame() {
+            state='playing';
+
+            aimX=W/2;
+            aimY=H/2;
+            zoom=1;
+
+            hits=0;
+            score=0;
+
+            goal=5+Math.min(profile.level-1,15);
+            remaining=Math.max(35,65-profile.level);
+
+            ammo=capacity();
+            cooldown=0;
+            reloadTime=0;
+            flash=0;
+            hitMarker=0;
+
+            spawnTargets();
+
+            showScreen('hud');
+
+            notify('MISSION '+profile.level,1.5);
+            tone(500,.18);
+
+            updateHUD();
+          }
+
+          function pauseGame() {
+            if(state!=='playing') return;
+            state='paused';
+            activePointer=null;
+
+            showScreen('pause');
+          }
+
+          function resumeGame() {
+            state='playing';
+            showScreen('hud');
+          }
+
+          function backGame() {
+            if(state==='playing') pauseGame();
+            else if(state==='paused') resumeGame();
+            else if(state!=='menu') home();
+          }
+
+          function finish(win) {
+            if(state!=='playing') return;
+
+            state='result';
+            activePointer=null;
+
+            let reward=win?100+profile.level*25:0;
+
+            if(win) {
+              profile.coins+=reward;
+              profile.level++;
+              save();
+
+              tone(900,.45);
+            } else {
+              tone(140,.6);
+            }
+
+            $('resultTitle').textContent=
+              win?'MISSION COMPLETE':'TIME UP';
+
+            $('resultStats').textContent=
+              'SCORE '+score+
+              '  |  TARGETS '+hits+'/'+goal+
+              '  |  +'+reward+' COINS';
+
+            $('nextButton').textContent=
+              win?'NEXT MISSION':'RETRY';
+
+            showScreen('result');
+          }
+
+          function notify(text,duration=.7) {
+            $('notice').textContent=text;
+            messageTime=duration;
+          }
+
+          function changeZoom(amount) {
+            if(state!=='playing')return;
+
+            zoom=Math.max(1,Math.min(4,zoom+amount));
+
+            notify(zoom.toFixed(1)+'× ZOOM');
+            tone(500,.05);
+          }
+
+          function reloadWeapon() {
+            if(state!=='playing' ||
+               reloadTime>0 ||
+               ammo===capacity())return;
+
+            reloadTime=reloadDuration();
+
+            notify('RELOADING',reloadTime);
+            tone(220,.2,'square',.035);
+          }
+
+          function fire() {
+            if(state!=='playing' ||
+               cooldown>0 ||
+               reloadTime>0)return;
+
+            if(ammo<=0) {
+              reloadWeapon();
+              return;
+            }
+
+            ammo--;
+            cooldown=.42;
+            flash=.08;
+
+            tone(85,.22,'sawtooth',.2);
+            tone(180,.09,'square',.07);
+
+            let selected=null;
+            let nearest=Infinity;
+
+            targets.forEach(t=>{
+              let distance=Math.hypot(
+                t.x-aimX,
+                t.y-aimY
+              );
+
+              if(distance<=t.r && distance<nearest) {
+                selected=t;
+                nearest=distance;
+              }
+            });
+
+            if(selected) {
+              let bullseye=nearest<selected.r*.3;
+
+              score+=bullseye?200:100;
+              hits++;
+
+              hitMarker=.25;
+
+              notify(bullseye?'BULLSEYE +200':'HIT +100');
+
+              tone(1100,.18);
+
+              selected.x=(.15+Math.random()*.7)*W;
+              selected.y=(.35+Math.random()*.32)*H;
+              selected.speed*=-1;
+
+              if(hits>=goal) {
+                finish(true);
+                return;
+              }
+            } else {
+              notify('MISS',.35);
+            }
+
+            aimY=Math.max(0,aimY-8/zoom);
+
+            if(ammo===0) reloadWeapon();
+
+            updateHUD();
+          }
+
+          $('fire').addEventListener('pointerdown',e=>{
+            e.preventDefault();
+            fire();
+          });
+
+          canvas.addEventListener('pointerdown',e=>{
+            if(state!=='playing'||activePointer!==null)return;
+
+            activePointer=e.pointerId;
+            lastX=e.clientX;
+            lastY=e.clientY;
+
+            canvas.setPointerCapture(e.pointerId);
+          });
+
+          canvas.addEventListener('pointermove',e=>{
+            if(e.pointerId!==activePointer||
+               state!=='playing')return;
+
+            aimX-=(e.clientX-lastX)/zoom;
+            aimY-=(e.clientY-lastY)/zoom;
+
+            aimX=Math.max(0,Math.min(W,aimX));
+            aimY=Math.max(0,Math.min(H,aimY));
+
+            lastX=e.clientX;
+            lastY=e.clientY;
+          });
+
+          function releasePointer(e) {
+            if(e.pointerId===activePointer)activePointer=null;
+          }
+
+          canvas.addEventListener('pointerup',releasePointer);
+          canvas.addEventListener('pointercancel',releasePointer);
+
+          function updateHUD() {
+            $('objective').textContent=
+              'TARGETS '+hits+'/'+goal;
+
+            let s=Math.max(0,Math.ceil(remaining));
+
+            $('timer').textContent=
+              Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+
+            $('timer').style.color=
+              s<=10?'#ff5449':'white';
+
+            $('points').textContent='SCORE '+score;
+
+            $('ammo').textContent=
+              reloadTime>0?
+              'RELOADING':
+              ammo+' / '+capacity();
+          }
+
+          function update(dt) {
+            remaining-=dt;
+
+            if(remaining<=0) {
+              finish(false);
+              return;
+            }
+
+            cooldown=Math.max(0,cooldown-dt);
+            flash=Math.max(0,flash-dt);
+            hitMarker=Math.max(0,hitMarker-dt);
+
+            if(messageTime>0) {
+              messageTime-=dt;
+
+              if(messageTime<=0)$('notice').textContent='';
+            }
+
+            if(reloadTime>0) {
+              reloadTime-=dt;
+
+              if(reloadTime<=0) {
+                reloadTime=0;
+                ammo=capacity();
+
+                tone(420,.13);
+              }
+            }
+
+            targets.forEach(t=>{
+              t.x+=t.speed*dt;
+
+              if(t.x>W*.93) {
+                t.x=W*.93;
+                t.speed=-Math.abs(t.speed);
+              }
+
+              if(t.x<W*.07) {
+                t.x=W*.07;
+                t.speed=Math.abs(t.speed);
+              }
+
+              t.phase+=dt*2;
+            });
+
+            updateHUD();
+          }
+
+          function circle(x,y,r,color) {
+            ctx.beginPath();
+            ctx.arc(x,y,r,0,Math.PI*2);
+            ctx.fillStyle=color;
+            ctx.fill();
+          }
+
+          function drawTarget(t) {
+            ctx.fillStyle='#46382c';
+
+            ctx.fillRect(
+              t.x-3,t.y,
+              6,t.r*1.9
+            );
+
+            ctx.fillStyle='#302b28';
+
+            ctx.fillRect(
+              t.x-t.r*.8,
+              t.y+t.r*1.8,
+              t.r*1.6,6
+            );
+
+            circle(t.x,t.y,t.r+2,'#282421');
+            circle(t.x,t.y,t.r,'#f4eee4');
+            circle(t.x,t.y,t.r*.8,'#d3362b');
+            circle(t.x,t.y,t.r*.6,'#faf6ef');
+            circle(t.x,t.y,t.r*.4,'#d3362b');
+            circle(t.x,t.y,t.r*.2,'#ffd022');
+          }
+
+          function drawScenery() {
+            let sky=ctx.createLinearGradient(0,0,0,H*.65);
+
+            sky.addColorStop(0,'#528ba9');
+            sky.addColorStop(1,'#c5d9df');
+
+            ctx.fillStyle=sky;
+            ctx.fillRect(-W,-H,W*3,H*3);
+
+            circle(W*.76,H*.15,H*.07,'#fff1bd');
+
+            for(let layer=0;layer<3;layer++) {
+              ctx.beginPath();
+
+              ctx.moveTo(-W,H);
+
+              for(let x=-W;x<=W*2;x+=40) {
+                let y=H*(.28+layer*.08)
+                  +Math.sin(x*.014+layer)*H*.07
+                  +Math.cos(x*.032)*H*.035;
+
+                ctx.lineTo(x,y);
+              }
+
+              ctx.lineTo(W*2,H);
+              ctx.closePath();
+
+              ctx.fillStyle=[
+                '#9aaeb0','#718d87','#506d61'
+              ][layer];
+
+              ctx.fill();
+            }
+
+            ctx.fillStyle='#84915c';
+            ctx.fillRect(-W,H*.5,W*3,H*2);
+
+            for(let i=-12;i<30;i++) {
+              let x=i*W*.09;
+              let y=H*.5;
+
+              ctx.fillStyle='#695744';
+
+              ctx.fillRect(x,y-24,5,42);
+            }
+
+            ctx.fillStyle='#5f5140';
+            ctx.fillRect(-W,H*.5-18,W*3,4);
+
+            for(let i=0;i<500;i++) {
+              let x=((i*179)%(W*3))-W;
+              let y=H*.52+((i*97)%(H*.48));
+
+              ctx.fillStyle=i%2?
+                '#71814d':'#98a36b';
+
+              ctx.fillRect(x,y,4,2);
+            }
+
+            ctx.fillStyle='#ad976d';
+            ctx.beginPath();
+            ctx.moveTo(W*.46,H*.5);
+            ctx.lineTo(W*.54,H*.5);
+            ctx.lineTo(W*.85,H);
+            ctx.lineTo(W*.15,H);
+            ctx.closePath();
+            ctx.fill();
+
+            targets.forEach(drawTarget);
+          }
+
+          function drawScope() {
+            let x=W/2;
+            let y=H/2;
+            let radius=Math.min(W,H)*.435;
+
+            ctx.save();
+
+            ctx.fillStyle='rgba(0,0,0,.76)';
+
+            ctx.beginPath();
+            ctx.rect(0,0,W,H);
+
+            ctx.moveTo(x+radius,y);
+            ctx.arc(x,y,radius,0,Math.PI*2,true);
+
+            ctx.fill('evenodd');
+
+            ctx.strokeStyle='#1d2326';
+            ctx.lineWidth=9;
+
+            ctx.beginPath();
+            ctx.arc(x,y,radius,0,Math.PI*2);
+            ctx.stroke();
+
+            ctx.strokeStyle='#60686a';
+            ctx.lineWidth=2;
+
+            ctx.beginPath();
+            ctx.arc(x,y,radius-6,0,Math.PI*2);
+            ctx.stroke();
+
+            ctx.strokeStyle='#111';
+            ctx.lineWidth=1.4;
+
+            ctx.beginPath();
+
+            ctx.moveTo(x-radius+8,y);
+            ctx.lineTo(x-5,y);
+
+            ctx.moveTo(x+5,y);
+            ctx.lineTo(x+radius-8,y);
+
+            ctx.moveTo(x,y-radius+8);
+            ctx.lineTo(x,y-5);
+
+            ctx.moveTo(x,y+5);
+            ctx.lineTo(x,y+radius-8);
+
+            ctx.stroke();
+
+            for(let i=-5;i<=5;i++) {
+              if(i===0)continue;
+
+              let offset=i*radius/7;
+
+              ctx.fillStyle='#111';
+
+              ctx.fillRect(x+offset,y-3,1,6);
+              ctx.fillRect(x-3,y+offset,6,1);
+            }
+
+            circle(x,y,2,'#ed302b');
+
+            ctx.fillStyle='#eee';
+            ctx.font='bold 12px Arial';
+            ctx.textAlign='center';
+
+            ctx.fillText(
+              zoom.toFixed(1)+'×',
+              x,y+radius+19
+            );
+
+            if(hitMarker>0) {
+              ctx.strokeStyle='#fff';
+              ctx.lineWidth=2.5;
+
+              for(let i=0;i<4;i++) {
+                let a=Math.PI/4+i*Math.PI/2;
+
+                ctx.beginPath();
+
+                ctx.moveTo(
+                  x+Math.cos(a)*9,
+                  y+Math.sin(a)*9
+                );
+
+                ctx.lineTo(
+                  x+Math.cos(a)*18,
+                  y+Math.sin(a)*18
+                );
+
+                ctx.stroke();
+              }
+            }
+
+            if(flash>0) {
+              ctx.fillStyle='rgba(255,233,173,.28)';
+              ctx.fillRect(0,0,W,H);
+            }
+
+            ctx.restore();
+          }
+
+          function draw() {
+            ctx.clearRect(0,0,W,H);
+
+            ctx.save();
+
+            let menuView=state==='menu'||state==='shop';
+
+            let cameraX=menuView?W/2:aimX;
+            let cameraY=menuView?H/2:aimY;
+            let scale=menuView?1:zoom;
+
+            ctx.translate(W/2,H/2);
+            ctx.scale(scale,scale);
+            ctx.translate(-cameraX,-cameraY);
+
+            drawScenery();
+
+            ctx.restore();
+
+            if(state==='playing'||state==='paused') {
+              drawScope();
+            }
+          }
+
+          let previous=performance.now();
+
+          function frame(now) {
+            let dt=Math.min(.05,(now-previous)/1000);
+
+            previous=now;
+
+            if(state==='playing')update(dt);
+
+            draw();
+
+            requestAnimationFrame(frame);
+          }
+
+          document.addEventListener('visibilitychange',()=>{
+            if(document.hidden)pauseGame();
+          });
+
+          spawnTargets();
+          home();
+
+          requestAnimationFrame(frame);
+          </script>
+          </body>
+          </html>
+          HTML
+
+      - name: Compile game
+        run: |
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+
+          javac \
+            -source 8 \
+            -target 8 \
+            -classpath "$ANDROID_JAR" \
+            -d classes \
+            src/com/shadowstrike/game/MainActivity.java
+
+          "$BUILD_TOOLS/d8" \
+            --lib "$ANDROID_JAR" \
+            --min-api 26 \
+            --output dex \
+            classes/com/shadowstrike/game/*.class
+
+      - name: Package APK
+        run: |
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+
+          "$BUILD_TOOLS/aapt" package \
+            -f \
+            -M AndroidManifest.xml \
+            -I "$ANDROID_JAR" \
+            -A assets \
+            -F unsigned.apk
+
+          zip -j unsigned.apk dex/classes.dex
+
+          "$BUILD_TOOLS/zipalign" \
+            -f 4 unsigned.apk aligned.apk
+
+      - name: Generate testing signature
+        run: |
+          keytool -genkeypair \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Shadow Strike Debug,O=Game,C=US"
+
+      - name: Sign and verify APK
+        run: |
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks debug.keystore \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --out output/ShadowStrike.apk \
+            aligned.apk
+
+          "$BUILD_TOOLS/apksigner" verify \
+            --verbose output/ShadowStrike.apk
+
+      - name: Upload downloadable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShadowStrike-Android
+          path: output/ShadowStrike.apk
+          retention-days: 30
